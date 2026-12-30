@@ -1,0 +1,16 @@
+{
+  "name": "conversation-flow-voice-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Keyless AI receptionist demo. Local retrieval agent, browser speech, seeded fictional business database. LiveKit backend optional.",
+  "scripts": {
+    "serve": "python3 -m http.server 8765 --directory web",
+    "test": "node --test tests/agent.test.mjs",
+    "check": "node --check web/js/app.js && node --check web/js/agent.js && node --check web/js/db.js",
+    "e2e": "node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

@@ -1,589 +1,208 @@
-# Voice Agent with LiveKit - Complete Implementation
+# Voice Agent with LiveKit
 
-A production-ready real-time voice agent system built with LiveKit, featuring state-machine-based conversation flows, comprehensive security, monitoring, and professional UI/UX design. This full-stack application enables natural voice interactions through advanced Speech-to-Text (STT), Large Language Model (LLM), and Text-to-Speech (TTS) integration, deployed on LiveKit Cloud and Vercel.
+AI receptionist demo that works with no API key. A local retrieval agent answers from a seeded fictional business database, books appointments after explicit confirmation, and speaks through the browser. LiveKit telephony is optional and separate.
 
-## About
-
-This project demonstrates a complete end-to-end voice agent implementation combining real-time WebRTC communication, AI-powered natural language processing, and cloud infrastructure. The system features a Python backend with state machine-based conversation management, a Next.js TypeScript frontend, and comprehensive DevOps practices including security scanning, monitoring, and automated deployment.
-
-**Key Technologies**: Python, Next.js, TypeScript, LiveKit, Google Cloud (Speech-to-Text, Text-to-Speech, Gemini), OpenAI (fallback), WebRTC, PostgreSQL, Docker, Vercel, LiveKit Cloud
-
-## Architecture Overview
-
-### High-Level System Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                         User Browser                             │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │         Next.js Frontend (React + TypeScript)            │  │
-│  │  • LiveKit Client SDK                                    │  │
-│  │  • Audio Capture (Microphone)                            │  │
-│  │  • Audio Playback (Speakers)                             │  │
-│  │  • UI Components (VoiceAgentUI, StateProgressIndicator)  │  │
-│  └───────────────────┬──────────────────────────────────────┘  │
-└──────────────────────┼──────────────────────────────────────────┘
-                       │ WebRTC (DTLS/SRTP)
-                       ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                    LiveKit Cloud (Media Server)                 │
-│  • WebRTC Signaling                                             │
-│  • Audio Stream Routing                                         │
-│  • Room Management                                              │
-│  • Participant Tracking                                         │
-└───────────────────────┬──────────────────────────────────────────┘
-                       │ gRPC/WebSocket
-                       ▼
-┌─────────────────────────────────────────────────────────────────┐
-│              Python Voice Agent (Backend)                        │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐        │
-│  │ STT Service  │  │ LLM Service  │  │ TTS Service  │        │
-│  │ (Google/     │  │ (Gemini/     │  │ (Google/     │        │
-│  │  OpenAI)     │  │  OpenAI)     │  │  OpenAI)     │        │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘        │
-│         │                 │                 │                 │
-│         └─────────┬───────┴─────────────────┘                 │
-│                   │                                             │
-│         ┌─────────▼─────────┐                                  │
-│         │  State Machine    │                                  │
-│         │  • Greeting       │                                  │
-│         │  • CollectDate    │                                  │
-│         │  • CollectTime    │                                  │
-│         │  • Confirmation   │                                  │
-│         │  • Terminal       │                                  │
-│         │  • Fallback       │                                  │
-│         └─────────┬─────────┘                                  │
-│                   │                                             │
-│         ┌─────────▼─────────┐                                  │
-│         │ Conversation      │                                  │
-│         │ Context Manager   │                                  │
-│         │ • Slots           │                                  │
-│         │ • History         │                                  │
-│         │ • State Tracking  │                                  │
-│         └─────────┬─────────┘                                  │
-└───────────────────┼─────────────────────────────────────────────┘
-                    │
-                    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│              External Services                                   │
-│  • Google Cloud Speech-to-Text                                  │
-│  • Google Cloud Text-to-Speech                                  │
-│  • Google Gemini (LLM)                                           │
-│  • Google Calendar API                                           │
-│  • OpenAI (Fallback for STT/LLM/TTS)                            │
-└─────────────────────────────────────────────────────────────────┘
-                    │
-                    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│              PostgreSQL + TimescaleDB                            │
-│  • Conversations                                                │
-│  • Conversation Turns                                           │
-│  • State Transitions                                            │
-│  • Extracted Slots                                              │
-│  • System Metrics (Time-series)                                │
-│  • Error Logs                                                   │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### Data Flow Architecture
-
-**Stage 1/2 (Legacy - Fixed Buffer):**
-```
-User Speech → [Microphone] → [LiveKit] → [Audio Buffer 1.5s] → [STT] → [State Machine] → [LLM] → [TTS] → [LiveKit] → [Speakers]
-```
-
-**Stage 3 (New - VAD-based):**
-```
-User Speech
-    │
-    ▼
-[Browser Microphone]
-    │
-    ▼
-[LiveKit WebRTC] ──────────► [Python Agent]
-    │                              │
-    │                              ▼
-    │                    [VAD Processor]  ◄── NEW: Detects speech boundaries
-    │                    • Speech detection
-    │                    • End-of-speech detection
-    │                    • Barge-in support
-    │                              │
-    │                              ▼ (only when speech complete)
-    │                    [STT Service]
-    │                              │
-    │                              ▼
-    │                    [Flow Engine]  ◄── NEW: JSON-driven
-    │                    • Load JSON flow
-    │                    • Execute nodes
-    │                    • Evaluate transitions
-    │                    • Extract variables
-    │                              │
-    │                              ▼
-    │                    [LLM Service]
-    │                              │
-    │                              ▼
-    │                    [Response Text]
-    │                              │
-    │                              ▼
-    │                    [TTS Service]
-    │                              │
-    │                              ▼
-    │                    [Audio Stream]
-    │                              │
-    └──────────────────────────────┘
-              │
-              ▼
-    [LiveKit WebRTC]
-              │
-              ▼
-    [Browser Speakers]
-              │
-              ▼
-    User Hears Response
-```
-
-### State Machine Flow (Drill-Down)
-
-```
-                    ┌─────────────┐
-                    │   START     │
-                    └──────┬──────┘
-                           │
-                           ▼
-                    ┌─────────────┐
-                    │  Greeting   │◄────────┐
-                    │  State      │         │
-                    └──────┬──────┘         │
-                           │                │
-                           │ (User responds)│
-                           ▼                │
-                    ┌─────────────┐         │
-                    │ CollectDate │         │
-                    │   State     │         │
-                    └──────┬──────┘         │
-                           │                │
-                           │ (Date extracted)│
-                           ▼                │
-                    ┌─────────────┐         │
-                    │ CollectTime │         │
-                    │   State     │         │
-                    └──────┬──────┘         │
-                           │                │
-                           │ (Time extracted)│
-                           ▼                │
-                    ┌─────────────┐         │
-                    │ Confirmation│         │
-                    │   State     │         │
-                    └──────┬──────┘         │
-                           │                │
-        ┌──────────────────┼──────────────────┐
-        │                  │                  │
-        │ (Confirmed)      │ (Rejected)       │ (Error)
-        ▼                  ▼                  ▼
-┌─────────────┐   ┌─────────────┐   ┌─────────────┐
-│  Terminal   │   │ CollectDate  │   │  Fallback   │
-│   State     │   │   (Reset)    │   │   State     │
-│             │   └──────────────┘   │             │
-│ • Book      │                      │ • Retry     │
-│   Calendar  │                      │ • Clarify   │
-│ • End       │                      │ • Escalate  │
-│   Session   │                      └──────┬──────┘
-└──────┬──────┘                             │
-       │                                    │
-       │                                    │ (Retry < Max)
-       │                                    └──────────┐
-       │                                                │
-       └────────────────────────────────────────────────┘
-                           │
-                           ▼
-                    ┌─────────────┐
-                    │     END     │
-                    └─────────────┘
-```
-
-
-## Quick Start
+**Deploy status: not deployed.** Cloudflare Wrangler was not authenticated on the build machine on 30 December 2026, so no live URL is claimed. `wrangler.toml` is committed. To deploy:
 
 ```bash
-# 1. Configure services (see services/SERVICES_SETUP.md)
-# 2. Set up environment variables
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env.local
-
-# 3. Install and run
-./launch.sh
+npx wrangler login
+npx wrangler pages deploy web --project-name voice-agent-livekit
 ```
 
-See `docs/QUICKSTART.md` for detailed instructions.
+![Live call, booking panel, and auto-populated contact](screenshots/booked.png)
 
-## Project Structure
+## Contents
 
-```
- backend/ # Python agent (STT/LLM/TTS + State Machine)
- frontend/ # Next.js UI (React + LiveKit Client)
- docs/ # Documentation (all .md files)
- uiux/ # UI/UX Design (Wireframes, Mockups, User Flows)
- database/ # Database Schema & Migrations
- security/ # DevSecOps (Security Scans, Pentest Checklist)
- monitoring/ # Logging Strategy & Observability
- services/ # External Services Setup Guide
-```
+- [Run locally](#run-locally)
+- [What works](#what-works)
+- [Free and local model design](#free-and-local-model-design)
+- [Architecture](#architecture)
+- [Data model](#data-model)
+- [Booking rules](#booking-rules)
+- [Optional LiveKit backend](#optional-livekit-backend)
+- [Tests](#tests)
+- [Honest limitations](#honest-limitations)
+- [Repository layout](#repository-layout)
 
-## Features
+## Run locally
 
-### Core Functionality
-- [x] Real-time voice interaction via LiveKit
-- [x] Speech-to-Text (Google Cloud Speech-to-Text primary + OpenAI fallback)
-- [x] LLM (Google Gemini primary + OpenAI/Ollama fallback)
-- [x] Text-to-Speech (Google Cloud TTS primary + OpenAI fallback)
-- [x] State machine conversation flow (5+ states)
-- [x] Appointment scheduling use case
+No install and no keys for the demo:
 
-### Professional Features
-- [x] **UI/UX Design**: Complete wireframes, mockups, user journey maps
-- [x] **Database Schema**: PostgreSQL + TimescaleDB with full migrations
-- [x] **Security**: Automated scanning, pentest checklist, config validation
-- [x] **Monitoring**: Structured logging, metrics, distributed tracing
-- [x] **DevSecOps**: Security-first approach with automated checks
-
----
-
-## 🆕 New Implementation: Stage 3 - JSON-Driven Flow Engine with VAD
-
-### Overview
-
-Stage 3 introduces a **Retell AI-style** conversational flow system with intelligent speech detection:
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                     Stage 3 Architecture                     │
-├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  User Audio → [VAD] → [STT] → [Flow Engine] → [TTS] → Audio │
-│                                    │                        │
-│                         ┌──────────┴──────────┐             │
-│                         │   JSON Flow File    │             │
-│                         │  • Nodes            │             │
-│                         │  • Edges            │             │
-│                         │  • Transitions      │             │
-│                         │  • Variables        │             │
-│                         └─────────────────────┘             │
-└─────────────────────────────────────────────────────────────┘
+```bash
+npm run serve
+# open http://127.0.0.1:8765
 ```
 
-### Key Improvements
+Try: "What are your opening hours?", "How much is a consultation?", then "I would like to book a consultation tomorrow at 3pm", give a name and phone or email, then say "yes" to confirm. Or click a free slot in Book Appointment.
 
-| Problem | Before (Stage 1/2) | After (Stage 3) |
-|---------|-------------------|-----------------|
-| **Bot responds too fast** | Fixed 1.5s audio buffer | VAD detects actual speech boundaries |
-| **Hardcoded flows** | Python code changes required | JSON config - edit & restart |
-| **Limited transitions** | Basic state machine | Equation + LLM-evaluated conditions |
-| **Variable handling** | Simple slot dict | Dynamic variable store with interpolation |
+## What works
 
-### 1. Voice Activity Detection (VAD)
+- Sidebar sections, all functional: Dashboard, Calls, Calendar, Contacts, Analytics, Settings.
+- Calls: simulated live call with animated waveform, timer, live transcript, voice or text input, quick prompts, mute, keypad, hold, and end or new call.
+- Book Appointment: next 7 days, real slot state, taken slots disabled, selected slot shown in violet, booked slot marked "Just booked".
+- Contact (Auto-populated): fills from the caller details captured in the call, then from the saved contact record.
+- Dashboard: metrics, upcoming appointments, and services derived from the database.
+- Calendar: 7 day appointment list with cancel, free slot counts, closed Sunday.
+- Contacts: search, add, edit, delete.
+- Analytics: calls per day, booking outcomes, appointments by service, call intents.
+- Settings: business profile, agent name and greeting, voice reply toggle, voice choice, speech rate, demo data reset.
+- Persistence: bookings, contacts, call log, and settings in browser localStorage.
 
-Fixes the "bot responds too fast" problem:
+## Free and local model design
 
-```python
-# Before: Process every 1.5 seconds regardless of user speech
-self.buffer_duration = 1.5  # Fixed timing
+| Layer | Demo implementation | Cost |
+| --- | --- | --- |
+| Speech to text | Browser Web Speech API `SpeechRecognition` where available | Free, browser provided |
+| Agent | Local rule and retrieval engine in `web/js/agent.js` | Free, offline, deterministic |
+| Knowledge | Seeded fictional business database in `web/js/db.js` | Free, in repo |
+| Text to speech | Browser `speechSynthesis` | Free, browser provided |
+| Hosting | Static files in `web/`, Cloudflare Pages ready | Free tier |
+| Telephony | Optional LiveKit backend in `backend/` | Needs your own LiveKit project |
 
-# After: Wait for actual speech boundaries
-VAD_CONFIG = {
-    "silence_threshold_ms": 600,    # Wait 600ms silence before responding
-    "min_speech_duration_ms": 250,  # Ignore very short sounds
-    "allow_interruptions": True     # User can interrupt agent
+No paid API is called by the demo. There is no OpenAI, Google, or Groq call in `web/`, and no key is requested or stored. The agent answers only from the database. Unknown questions get a fallback that lists what it can help with, instead of an invented answer.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Caller[Caller voice or text] --> STT[Browser SpeechRecognition]
+  STT --> Agent[Local agent web/js/agent.js]
+  Caller --> Agent
+  Agent --> DB[(Seeded business DB web/js/db.js)]
+  DB --> Agent
+  Agent --> UI[Transcript, slots, contact card]
+  Agent --> TTS[Browser speechSynthesis]
+  DB --> Store[(localStorage)]
+  Agent -. optional .-> LK[LiveKit backend in backend/]
+  LK -. real calls .-> Phone[Phone or WebRTC]
+```
+
+The seeded business is Northgate Dental Studio, a fictional example. Services, prices, hours, staff, policies, FAQs, contacts, appointments, and a call log are generated relative to today in `seedState()`, so slots and analytics always look current. Emails use `example.com` and phone numbers use the 555 range.
+
+## Data model
+
+```dbml
+Table business {
+  name string
+  phone string
+  email string
+  address string
+  hours json
+  policies json
+}
+
+Table services {
+  id string [pk]
+  name string
+  price int
+  durationMin int
+  keywords json
+  description string
+}
+
+Table staff {
+  id string [pk]
+  name string
+  role string
+  days string
+}
+
+Table contacts {
+  id string [pk]
+  name string
+  phone string
+  email string
+  status string // New Lead or Patient
+  source string
+  notes string
+  createdAt date
+}
+
+Table appointments {
+  id string [pk]
+  contactId string [ref: > contacts.id]
+  serviceId string [ref: > services.id]
+  date date
+  time string
+  status string // booked, completed, cancelled
+  source string
+}
+
+Table call_log {
+  id string [pk]
+  date date
+  intent string
+  outcome string // answered or booked
+  durationSec int
 }
 ```
 
-### 2. JSON-Driven Conversation Flows
+Slot rules: Monday to Friday 9:00 AM to 5:00 PM starts, Saturday morning only, Sunday closed. A slot is taken when a booked appointment exists for that date and time.
 
-Define flows in JSON without code changes:
+## Booking rules
 
-```json
-{
-  "id": "appointment-booking",
-  "start_node_id": "greeting",
-  "nodes": [
-    {
-      "id": "greeting",
-      "type": "conversation",
-      "instruction": "Greet the user and ask for their name",
-      "extract_variables": ["name"],
-      "edges": [
-        {
-          "target_node_id": "collect_date",
-          "conditions": [
-            { "type": "prompt", "condition": "User provided their name" }
-          ]
-        }
-      ]
-    }
-  ]
-}
-```
+Deny by default:
 
-### 3. Node Types
+1. The agent collects service, day, time, name, and phone or email.
+2. It reads back a confirmation summary with price and duration.
+3. Nothing is written until the caller says yes or confirm.
+4. Saying no, or cancel, writes nothing.
+5. Taken, past, and closed slots are refused with free alternatives.
+6. On confirmation the contact is created or updated, the appointment is saved, the slot becomes taken, and the contact card updates.
 
-| Node Type | Purpose |
-|-----------|---------|
-| `conversation` | Dialogue with user, variable extraction |
-| `function` | Execute registered functions (calendar, APIs) |
-| `logic_split` | Conditional branching based on variables |
-| `end` | Terminate conversation |
-| `transfer` | Handoff to human agent |
+## Optional LiveKit backend
 
-### 4. Transition Conditions
+`backend/` and `frontend/` hold the earlier LiveKit implementation: a Python agent (`backend/main_stage3.py`) and a Next.js client. It is kept as integration code, not as the demo path. Real phone or WebRTC calls need:
 
-**Equation-based** (fast, no LLM call):
-```json
-{ "type": "equation", "condition": "{{name}} exists AND {{date}} exists" }
-```
+- your own LiveKit project URL, API key, and secret in `backend/.env` (see `.env.example`, never commit real values),
+- STT, LLM, and TTS providers for that backend, which may be paid,
+- a running agent process joined to a LiveKit room.
 
-**Prompt-based** (intelligent, LLM evaluates):
-```json
-{ "type": "prompt", "condition": "User confirmed the appointment" }
-```
+The demo labels this state in the UI: "LiveKit not configured, demo works without it".
 
-### Quick Start
-
-1. **Enable Stage 3** in `.env`:
-   ```bash
-   AGENT_STAGE=stage3
-   ```
-
-2. **Run the agent**:
-   ```bash
-   cd backend
-   python main.py dev
-   ```
-
-3. **Customize** by editing `backend/flows/appointment_booking.json`
-
-### New Files
-
-```
-backend/
-├── agent/flow_engine/
-│   ├── schema.py            # JSON schema definitions
-│   ├── engine.py            # Flow orchestrator
-│   ├── nodes.py             # Node execution
-│   ├── dynamic_variables.py # Variable interpolation
-│   └── vad_processor.py     # Voice Activity Detection
-├── flows/
-│   └── appointment_booking.json  # Sample flow
-└── main_stage3.py           # Stage 3 entry point
-```
-
-### Configuration
+## Tests
 
 ```bash
-# .env settings
-AGENT_STAGE=stage3              # Enable Stage 3
-VAD_ENABLED=true                # Enable VAD
-VAD_SILENCE_THRESHOLD_MS=600    # Silence to detect end of speech
-VAD_MIN_SPEECH_DURATION_MS=250  # Minimum speech to process
-ALLOW_INTERRUPTIONS=true        # Let user interrupt agent
+npm run check   # syntax check for the three demo modules
+npm test        # 16 unit tests, node:test, no dependencies
 ```
 
-**Full documentation**: See [`docs/STAGE3_FLOW_ENGINE.md`](docs/STAGE3_FLOW_ENGINE.md)
+Unit tests cover time, date, name, phone, and email parsing, hours, price, service, FAQ, and fallback retrieval, the confirmation gate, declined bookings, seeded slot conflicts, double booking, closed and past slots, contact upsert and search, metrics, analytics, and slot selection.
 
----
-
-## Documentation
-
-### Getting Started
-- **[QUICKSTART.md](docs/QUICKSTART.md)** - Get running in 5 minutes
-- **[SETUP_AND_RUN.md](docs/SETUP_AND_RUN.md)** - Detailed setup guide
-- **[services/SERVICES_SETUP.md](services/SERVICES_SETUP.md)** - Service configuration
-
-### Design & Architecture
-- **[VOICE_AGENT_DESIGN.md](docs/VOICE_AGENT_DESIGN.md)** - System design (presentation-ready)
-- **[COMPLETE_SYSTEM_OVERVIEW.md](docs/COMPLETE_SYSTEM_OVERVIEW.md)** - Full system overview
-
-### Implementation Details
-- **[database/SCHEMA_DESIGN.md](database/SCHEMA_DESIGN.md)** - Database schema
-- **[monitoring/LOGGING_STRATEGY.md](monitoring/LOGGING_STRATEGY.md)** - Observability
-- **[security/scripts/](security/scripts/)** - Security scanning tools
-- **[STAGE3_FLOW_ENGINE.md](docs/STAGE3_FLOW_ENGINE.md)** - Stage 3 JSON flow engine & VAD 🆕
-
-
-## Tech Stack
-
-**Backend**
-- Python 3.11+
-- LiveKit Python SDK
-- Google Cloud (STT/TTS/LLM primary)
-- OpenAI (STT/TTS/LLM fallback)
-- Ollama (Local LLM fallback)
-- PostgreSQL + TimescaleDB
-
-**Frontend**
-- Next.js 14 (TypeScript)
-- LiveKit Client SDK
-- Tailwind CSS
-- React
-
-**Infrastructure**
-- Docker & Docker Compose
-- LiveKit Cloud
-- Vercel (Frontend deployment)
-
-## Security
+Browser click-through, desktop and mobile, 28 checks:
 
 ```bash
-# Run security scan
-python security/scripts/security_scan.py
-
-# Check dependencies
-./security/scripts/dependency_audit.sh
-
-# Validate configuration
-python security/scripts/config_validator.py
-```
-
-## Monitoring
-
-- Structured JSON logging
-- Prometheus-compatible metrics
-- Distributed tracing (Jaeger/Zipkin)
-- Real-time dashboards
-- Automated alerting
-
-## Database
-
-PostgreSQL schema with:
-- Conversation tracking
-- State transitions
-- Extracted slots
-- System metrics (TimescaleDB)
-- Error logs
-- User feedback
-
-See `database/SCHEMA_DESIGN.md` for complete schema.
-
-## Installation
-
-```bash
-# Backend
-cd backend
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-
-# Frontend
-cd frontend
 npm install
+npm run serve   # in another shell
+CHROME_PATH=/path/to/chrome npm run e2e
 ```
 
-## Deployment
+It asks hours and price, books a slot end to end, checks the contact card, reload persistence, contacts search, dashboard, calendar, analytics, settings, call controls, and mobile overflow. Screenshots are written to `screenshots/`.
 
-### Development
-```bash
-./launch.sh
-```
+CI runs the syntax check and unit tests on push and pull request.
 
-### Production
-- Backend: Deploy to LiveKit Cloud
-- Frontend: Deploy to Vercel
-- Database: Managed PostgreSQL (AWS RDS, etc.)
+## Honest limitations
 
-See `docs/SETUP_AND_RUN.md` for detailed deployment instructions.
+- Browser speech recognition support varies. Chrome and Edge generally support it, Firefox generally does not. Text input always works, and the UI says when recognition is unavailable.
+- Speech recognition in some browsers sends audio to the browser vendor service. The agent logic and database are local, the browser speech service may not be.
+- The agent is a deterministic retrieval and booking engine, not a general LLM. It handles the intents in `web/js/agent.js` and falls back honestly outside them.
+- The business, staff, contacts, and call log are fictional seed data. Analytics include that seeded log, labelled in the UI.
+- Data persists only in one browser localStorage. There is no shared backend, account, or multi user sync in the demo.
+- No real phone call happens in the demo. Real telephony needs LiveKit credentials and the optional backend, plus STT, LLM, and TTS providers for that path.
+- Confirmation email or SMS is not sent. The agent states where a confirmation would be sent.
+- The legacy `backend/` and `frontend/` code was not run end to end in this pass, because it needs LiveKit and provider credentials. The tested path is `web/`.
 
-## Project Status
+## Repository layout
 
-### Core Implementation 
-- [x] Backend implementation complete
-- [x] Frontend implementation complete
-- [x] State machine implementation complete (Stage 1/2)
-- [x] **JSON Flow Engine implementation complete (Stage 3)** 🆕
-- [x] **Voice Activity Detection (VAD) implemented** 🆕
-- [x] Authentication system implemented
-
-### Design & Documentation 
-- [x] UI/UX design documentation complete
-- [x] Database schema designed
-- [x] System design documents complete
-- [x] API documentation (OpenAPI spec)
-
-### DevOps & Operations 
-- [x] Security scripts implemented
-- [x] Monitoring strategy defined
-- [x] CI/CD pipeline configured
-- [x] Testing framework set up
-- [x] Deployment scripts ready
-- [x] Backup & recovery scripts
-- [x] Incident response runbooks
-- [x] Developer onboarding guide
-
-### Code Quality 
-- [x] Pre-commit hooks configured
-- [x] Linting and formatting setup
-- [x] Code quality standards defined
-
-**Status**: Production-ready framework complete. Ready for service configuration, test implementation, and deployment.
-
-**See**: `docs/SDLC_COMPLETE.md` for complete SDLC overview
-
-## Next Steps
-
-
-### Performance optimization
-
-- **Tune VAD parameters** (silence threshold, min speech duration)
-- **Add caching for common responses**
-- **Optimize audio processing pipeline**
-- **Parallelize STT/LLM calls where possible**
-
-### Error handling
-
-- **Better error messages for users**
-- **Retry logic for failed API calls**
-- **Graceful degradation when services are down**
-
-### Feature enhancements
-
-- **Multi-language support**
-  - Detect user language
-  - Configure STT/LLM/TTS for multiple languages
-  - Localize UI and prompts
-- **User authentication**
-  - Add login/signup
-  - Personalize conversations
-  - Store user preferences and history
-- **Email/SMS notifications**
-  - Send appointment confirmations
-  - Reminders before appointments
-  - Follow-up messages
-- **Analytics dashboard**
-  - Track conversation success rates
-  - Monitor agent performance
-  - Identify drop-off points
-
-### Production readiness
-
-- **Testing suite**
-  - Unit tests for state machine
-  - Integration tests for API calls
-  - E2E tests for full conversation flow
-- **Monitoring and alerting**
-  - Set up error tracking (Sentry, etc.)
-  - Performance monitoring
-  - Alert on critical failures
-- **Documentation**
-  - API documentation
-  - Deployment runbooks
-  - Troubleshooting guides
-
-## Contributing
-
-For questions or improvements, see documentation.
-
-## License
-
-This project is open source.
-
----
-
-**Built by Victor ibhafidon with** clarity, structure, and correctness in mind. 
-**Designed for** production readiness and scalability.
+| Path | Purpose |
+| --- | --- |
+| `web/` | Keyless demo. Static HTML, CSS, and ES modules. Deploy this folder. |
+| `web/js/db.js` | Seeded fictional business database and retrieval layer. |
+| `web/js/agent.js` | Local agent, parsing, booking state machine, confirmation gate. |
+| `web/js/app.js` | Dashboard UI, call simulation, speech wiring, persistence. |
+| `tests/` | Unit tests and Playwright click-through. |
+| `screenshots/` | Desktop and mobile screenshots from the click-through. |
+| `backend/` | Optional LiveKit Python agent. Needs your own credentials. |
+| `frontend/` | Optional Next.js LiveKit client. |
+| `docs/` | Earlier design and setup notes for the LiveKit path. |
+| `wrangler.toml` | Cloudflare Pages config, output directory `web`. |

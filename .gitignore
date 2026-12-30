@@ -92,3 +92,10 @@ tmp/
 # Documentation (excluded from repo)
 docs/03_Project_Presentation_Thought_Process.md
 
+
+# Demo and tooling
+node_modules/
+.wrangler/
+backend/venv310/
+venv310/
+*.local

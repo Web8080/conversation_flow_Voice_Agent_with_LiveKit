@@ -1,5 +1,7 @@
+# Optional LiveKit Cloud agent config. Replace with your own project values.
+# The keyless demo in web/ does not use this file.
 [project]
-  subdomain = "voiceagent007-fnileh5c"
+  subdomain = "your-livekit-subdomain"
 
 [agent]
-  id = "CA_ZzqAYfvCTYjs"
+  id = "your-agent-id"
